@@ -1,0 +1,53 @@
+# Rust build artifacts
+/target/
+**/*.rs.bk
+*.pdb
+
+# Cargo
+Cargo.lock
+
+# IDE / editor files
+.idea/
+.vscode/
+*.iml
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Coverage / profiling
+*.profraw
+*.profdata
+/coverage/
+lcov.info
+
+# Fuzzing artifacts
+fuzz/target/
+fuzz/Cargo.lock
+fuzz/corpus/
+fuzz/artifacts/
+
+# Docs
+/doc/
+/target/doc/
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Rustfmt backup
+*.rs.bk
+
+# Macros / build outputs
+*.d
+*.o
+*.so
+*.dylib
+*.dll
+
+# Benchmark outputs
+/criterion/
