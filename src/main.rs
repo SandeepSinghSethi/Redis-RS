@@ -56,6 +56,8 @@ async fn handle_client(stream: tokio::net::TcpStream,db : AsyncSharedMap) {
                 "command" => Value::SimpleString("Command received".to_string()),
                 "rpush" => rpush_cmd(&db,&args).await,
                 "lrange" => rpush_list(&db,&args).await,
+                "lpush" => lpush_cmd(&db,&args).await,
+                "llen" => llen_cmd(&db,&args).await,
                 c => Value::Error(format!("Unsupported command : {}",c))
             }
         } else {
@@ -65,6 +67,67 @@ async fn handle_client(stream: tokio::net::TcpStream,db : AsyncSharedMap) {
         handler.write_value(response).await.unwrap();
     
     }   
+}
+
+async fn llen_cmd(db : &AsyncSharedMap, args : &[Value]) -> Value {
+    if args.len() != 1 {
+        return Value::Error("Invalid number of arguments provided to fetch length of the array ".to_string()    );
+    }
+
+    let array_name = match unpack_bulk_str(args[0].clone()) {
+            Ok(s) => s,
+            Err(_) => return Value::Error("No Such array exists with the given name".to_string())
+    };
+
+    let map = db.read().await;
+    let Some(array) = map.get(&array_name) else {
+        return Value::Integer(0)
+    };
+
+    match &array.value{
+        StoredValue::List(list) => {
+            Value::Integer(list.len() as i64)
+        }
+        StoredValue::Str(_) =>  {
+            wrongtype()
+        }
+    }
+}
+
+async fn lpush_cmd(db : &AsyncSharedMap, args : &[Value]) -> Value {
+    if args.len() < 2 {
+        return Value::Error("Invalid number of arguments provided to add elements in the array ".to_string());
+    }
+
+    let array_name = match unpack_bulk_str(args[0].clone()) {
+        Ok(s) => s,
+        Err(_) => return Value::Error("ERR invalid key type for 'lpush' command".to_string())
+    };
+
+    let mut elems = Vec::with_capacity(args.len()-1);
+    for i in 1..args.len() {
+        match unpack_bulk_str(args[i].clone()) {
+            Ok(s) => elems.push(s),
+            Err(_) => return Value::Error("ERR invalid element type for 'lpush' command".to_string())
+        }
+    };
+
+    // println!("Array name : {}, elements : {:?}",array_name,elems);
+    elems.reverse();
+
+    let mut map = db.write().await;
+    let entry = map.entry(array_name).or_insert_with(|| Entry { value: StoredValue::List(Vec::new()), expiry_time: None });
+
+    match &mut entry.value {
+        StoredValue::List( list) => {
+            list.splice(0..0,elems);
+            println!("Updated list : {:?}",list);
+            Value::Integer(list.len() as i64)
+        }
+        StoredValue::Str(_) => {
+            Value::Error("WRONGTYPE ERROR : Operation against a key holding the wrong kind of value".to_string())
+        }
+    }
 }
 
 async fn rpush_list(db : &AsyncSharedMap, args : &[Value]) -> Value{
@@ -102,7 +165,7 @@ async fn rpush_list(db : &AsyncSharedMap, args : &[Value]) -> Value{
     } else {
         return Value::Array(Vec::new())
     };
-
+    
     if end.is_positive() && (end > array.len() as i64) {
         return Value::SimpleString("Array indices can't be greater than array size".to_string());
     }
@@ -129,13 +192,6 @@ async fn rpush_list(db : &AsyncSharedMap, args : &[Value]) -> Value{
     Value::Array(items)
 }
 
-async fn lpush_cmd(db : &AsyncSharedMap, args : &[Value]) -> Value {
-
-    Value::Null
-}
-async fn rpush_len(){}
-async fn rpush_prepend(){}
-async fn rpush_delete(){}
 
 async fn rpush_cmd(db : &AsyncSharedMap, args : &[Value]) -> Value {
     if args.len() < 2 {
