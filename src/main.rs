@@ -58,6 +58,7 @@ async fn handle_client(stream: tokio::net::TcpStream,db : AsyncSharedMap) {
                 "lrange" => rpush_list(&db,&args).await,
                 "lpush" => lpush_cmd(&db,&args).await,
                 "llen" => llen_cmd(&db,&args).await,
+                "lpop" =>  lpop_cmd(&db,&args).await,
                 c => Value::Error(format!("Unsupported command : {}",c))
             }
         } else {
@@ -69,9 +70,61 @@ async fn handle_client(stream: tokio::net::TcpStream,db : AsyncSharedMap) {
     }   
 }
 
+async fn lpop_cmd(db : &AsyncSharedMap,args : &[Value]) -> Value {
+    if args.len() < 1 {
+        return Value::Error("Arguments required for the given command: lpop <array_name>".to_string());
+    };
+    
+
+    let mut count: usize = 1; 
+    if args.len() == 2 {
+            count = match unpack_bulk_str(args[1].clone()) {
+                Ok(v) => match v.parse::<usize>() {
+                    Ok(c) => c,
+                    Err(_) => return Value::Error("Invalid count value provided for lpop command".to_string())
+                },
+                Err(_) => return Value::Error("Invalid type of value given as an argument for count".to_string())
+            };
+    };
+
+    let array_name = match unpack_bulk_str(args[0].clone()) {
+        Ok(s) => s,
+        Err(_) => return Value::Error("Invalid type of value given as an argument for array name".to_string())
+    };
+
+    let mut map = db.write().await;
+
+    let Some(entry) = map.get_mut(&array_name) else {
+        return Value::Null
+    };
+    match &mut entry.value {
+        StoredValue::List(list) => {
+            if list.is_empty() {
+                return Value::Null
+            }
+
+            let tt_count = if count > list.len() {
+                list.len()
+            }else {
+                count
+            };
+
+            let mut popped_item: Vec<Value> = Vec::with_capacity(tt_count);
+
+            for i in 0..tt_count {
+                popped_item.push(Value::BulkString(list.remove(0)));
+            }
+            Value::Array(popped_item)
+        }
+        StoredValue::Str(_) => {
+            wrongtype()
+        }
+    }
+}
+
 async fn llen_cmd(db : &AsyncSharedMap, args : &[Value]) -> Value {
     if args.len() != 1 {
-        return Value::Error("Invalid number of arguments provided to fetch length of the array ".to_string()    );
+        return Value::Error("Invalid number of Arguments provided to fetch length of the array ".to_string()    );
     }
 
     let array_name = match unpack_bulk_str(args[0].clone()) {
@@ -94,6 +147,8 @@ async fn llen_cmd(db : &AsyncSharedMap, args : &[Value]) -> Value {
     }
 }
 
+
+
 async fn lpush_cmd(db : &AsyncSharedMap, args : &[Value]) -> Value {
     if args.len() < 2 {
         return Value::Error("Invalid number of arguments provided to add elements in the array ".to_string());
@@ -114,6 +169,7 @@ async fn lpush_cmd(db : &AsyncSharedMap, args : &[Value]) -> Value {
 
     // println!("Array name : {}, elements : {:?}",array_name,elems);
     elems.reverse();
+    
 
     let mut map = db.write().await;
     let entry = map.entry(array_name).or_insert_with(|| Entry { value: StoredValue::List(Vec::new()), expiry_time: None });
